@@ -131,7 +131,7 @@
             <div class="bg-white p-6 md:p-8 rounded-3xl border border-slate-200 shadow-sm space-y-6">
                 <div class="border-l-4 border-sena-blue pl-4">
                     <h3 class="text-2xl font-bold text-sena-dark tracking-tight">2. Modelo Relacional de Base de Datos (SQL DDL Estricto con PK, FK y Tipos)</h3>
-                    <p class="text-slate-500 text-sm">Esquema PostgreSQL de usuarios, ambientes, inventario, préstamos y novedades. El panel es una consulta derivada; no duplica datos en otra tabla.</p>
+                    <p class="text-slate-500 text-sm">Vista del DDL principal de PostgreSQL para usuarios, ambientes, inventario, préstamos y novedades. Es material de lectura; el script íntegro, incluidos los datos de prueba, es <code>bd.sql</code> en la raíz del proyecto.</p>
                 </div>
 
                 <!-- Visor de SQL DDL Relacional -->
@@ -235,7 +235,7 @@ CREATE INDEX idx_incidents_equipment_status ON incidents(equipment_id, estado);
                 </div>
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-[11px]">
                     <div class="bg-slate-950 text-sky-200 p-4 rounded-xl space-y-2">
-                        <h4 class="font-bold text-sky-300">Modelo Prisma → tabla existente</h4>
+                        <h4 class="font-bold text-sky-300">Extracto del modelo Prisma → tabla existente (no es el schema completo)</h4>
                         <pre class="font-mono overflow-x-auto">model Loan {
   id           BigInt   @id @default(autoincrement())
   roomId       String   @map("room_id") @db.Uuid
@@ -254,7 +254,7 @@ CREATE INDEX idx_incidents_equipment_status ON incidents(equipment_id, estado);
                         <p class="text-slate-300"><code>@map</code> cambia el nombre de una columna; <code>@@map</code> cambia el nombre de una tabla. <code>@relation</code> vincula la FK con cada modelo relacionado.</p>
                     </div>
                     <div class="bg-slate-950 text-emerald-200 p-4 rounded-xl space-y-2">
-                        <h4 class="font-bold text-emerald-300">Consultas tipadas usadas por el repositorio</h4>
+                        <h4 class="font-bold text-emerald-300">Extractos de consultas tipadas usadas por el repositorio</h4>
                         <pre class="font-mono overflow-x-auto">const rows = await prisma.loan.findMany({
   where: roomId ? { roomId } : undefined,
   orderBy: { createdAt: 'desc' }
@@ -273,14 +273,15 @@ if (changed.count === 0) return null;</pre>
                 </div>
                 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 text-[11px]">
                     <div class="bg-slate-900 text-emerald-200 p-4 rounded-xl space-y-2">
-                        <h4 class="font-bold text-emerald-300">Configuración local y comandos</h4>
-                        <pre class="font-mono overflow-x-auto"># Editar los componentes en el .env que ya existe
+                        <h4 class="font-bold text-emerald-300">Ejemplo de variables y resumen de comandos</h4>
+                        <pre class="font-mono overflow-x-auto"># Ejemplo resumido: agrega estas variables al .env que ya existe
 PGHOST=localhost
 PGPORT=5432
 PGDATABASE=controllabs
 PGUSER=postgres
 PGPASSWORD=REEMPLAZAR_POR_TU_PASSWORD
 PGSCHEMA=public
+PORT=5000
 
 # En PowerShell, crear la base solo si aún no existe (si existe, omitir)
 psql -U postgres -c "CREATE DATABASE controllabs;"
@@ -558,7 +559,8 @@ PGPORT=5432
 PGDATABASE=controllabs
 PGUSER=postgres
 PGPASSWORD=REEMPLAZAR_POR_TU_PASSWORD
-PGSCHEMA=public</pre>
+                                PGSCHEMA=public
+                                PORT=5000</pre>
                                 <span class="block mt-2">Si el servidor exige TLS, configura <code>PGSSLMODE</code> con el valor que indique su administrador. <code>PGSCHEMA</code> es opcional; sin ella se usa <code>public</code>. No agregues <code>DATABASE_URL</code>: <code>src/db/database-url.ts</code> compone la URL, codifica credenciales con caracteres especiales y la entrega al cliente/CLI.</span>
                             </li>
                             <li><strong>Valida y genera Prisma Client:</strong> ejecuta <code>npx prisma validate</code> y luego <code>npm run db:generate</code>. La generación crea los tipos/cliente de Prisma; no crea la base, las tablas ni los datos. Este proyecto usa el esquema SQL inicial de <code>bd.sql</code>, no ejecutes <code>prisma migrate dev</code> contra esa base.</li>
@@ -583,15 +585,321 @@ PGSCHEMA=public</pre>
                         </div>
                     </section>
 
+                    <section class="bg-white text-slate-800 p-5 md:p-7 rounded-2xl space-y-4">
+                        <div class="border-l-4 border-violet-500 pl-4">
+                            <h4 class="font-sans font-bold text-xl">Infraestructura Prisma: archivos completos</h4>
+                            <p class="font-sans text-xs text-slate-600 mt-1">Cada bloque siguiente corresponde a un archivo entero. No combines estos contenidos entre sí: respeta las rutas indicadas. El archivo SQL inicial se ejecuta aparte y está en la raíz del proyecto como <code>bd.sql</code>.</p>
+                        </div>
+
+                        <details class="border border-slate-200 rounded-xl">
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">Archivo completo: src/db/database-url.ts</summary>
+                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import 'dotenv/config';
+
+const requiredVariables = [
+  'PGHOST',
+  'PGPORT',
+  'PGDATABASE',
+  'PGUSER',
+  'PGPASSWORD'
+] as const;
+
+const getRequiredVariable = (name: (typeof requiredVariables)[number]): string =&gt; {
+  const value = process.env[name];
+  if (value === undefined) {
+    throw new Error(`Falta la variable ${name} en .env.`);
+  }
+  return value;
+};
+
+export const createDatabaseUrl = (): string =&gt; {
+  const missingVariables = requiredVariables.filter((name) =&gt; !process.env[name]);
+  if (missingVariables.length &gt; 0) {
+    throw new Error(
+      `Faltan variables de PostgreSQL en .env: ${missingVariables.join(', ')}`
+    );
+  }
+
+  const port = Number(process.env.PGPORT);
+  if (!Number.isInteger(port) || port &lt; 1 || port &gt; 65535) {
+    throw new Error('PGPORT debe ser un puerto entero entre 1 y 65535.');
+  }
+
+  const connectionUrl = new URL('postgresql://localhost');
+  connectionUrl.hostname = getRequiredVariable('PGHOST');
+  connectionUrl.port = String(port);
+  connectionUrl.username = encodeURIComponent(getRequiredVariable('PGUSER'));
+  connectionUrl.password = encodeURIComponent(getRequiredVariable('PGPASSWORD'));
+  connectionUrl.pathname = `/${encodeURIComponent(getRequiredVariable('PGDATABASE'))}`;
+  connectionUrl.searchParams.set('schema', process.env.PGSCHEMA || 'public');
+
+  if (process.env.PGSSLMODE) {
+    connectionUrl.searchParams.set('sslmode', process.env.PGSSLMODE);
+  }
+
+  const url = connectionUrl.toString();
+  process.env.DATABASE_URL = url;
+  return url;
+};</pre>
+                            <p class="font-sans p-4 text-[11px] text-slate-600">Prisma 6 necesita internamente <code>DATABASE_URL</code> en el esquema. La función la compone en memoria a partir de las variables separadas; no se agrega una URL al <code>.env</code>.</p>
+                        </details>
+
+                        <details class="border border-slate-200 rounded-xl">
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">Archivo completo: src/db/prisma.ts</summary>
+                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { PrismaClient } from '@prisma/client';
+import { createDatabaseUrl } from './database-url';
+
+export const prisma = new PrismaClient({
+  datasources: {
+    db: {
+      url: createDatabaseUrl()
+    }
+  }
+});</pre>
+                            <p class="font-sans p-4 text-[11px] text-slate-600">Esta instancia compartida es la conexión que usa la aplicación en tiempo de ejecución. No se crea un cliente por petición.</p>
+                        </details>
+
+                        <details class="border border-slate-200 rounded-xl">
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">Archivo completo: prisma.config.ts</summary>
+                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { defineConfig } from 'prisma/config';
+import { createDatabaseUrl } from './src/db/database-url';
+
+export default defineConfig({
+  schema: 'prisma/schema.prisma',
+  datasource: {
+    url: createDatabaseUrl()
+  }
+});</pre>
+                            <p class="font-sans p-4 text-[11px] text-slate-600">El CLI de Prisma usa este archivo para validar y generar el cliente. Comparte el constructor de URL del runtime, así que no hay una segunda configuración de credenciales.</p>
+                        </details>
+
+                        <details class="border border-slate-200 rounded-xl">
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">Archivo completo: prisma/schema.prisma</summary>
+                            <pre class="bg-slate-950 text-sky-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email           String     @unique @db.VarChar(255)
+  nombre          String     @db.VarChar(150)
+  rol             String     @db.VarChar(20)
+  activo          Boolean    @default(true)
+  createdAt       DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  instructorLoans Loan[]     @relation("LoanInstructor")
+  guardLoans      Loan[]     @relation("LoanGuard")
+  incidents       Incident[] @relation("IncidentReporter")
+
+  @@map("users")
+}
+
+model Room {
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  nombre       String      @unique @db.VarChar(100)
+  bloque       String      @db.VarChar(50)
+  capacidadPcs Int         @map("capacidad_pcs")
+  estado       String      @default("OPERATIVO") @db.VarChar(20)
+  equipment    Equipment[]
+  loans        Loan[]
+
+  @@map("rooms")
+}
+
+model Equipment {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  placaSena    String     @unique @map("placa_sena") @db.VarChar(50)
+  codigoActivo String     @unique @map("codigo_activo") @db.VarChar(100)
+  tipo         String     @db.VarChar(50)
+  roomId       String     @map("room_id") @db.Uuid
+  estado       String     @default("OPERATIVO") @db.VarChar(20)
+  room         Room       @relation(fields: [roomId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  incidents    Incident[]
+
+  @@index([roomId], map: "idx_equipment_room")
+  @@map("equipment")
+}
+
+model Loan {
+  id           BigInt     @id @default(autoincrement())
+  roomId       String     @map("room_id") @db.Uuid
+  instructorId String     @map("instructor_id") @db.Uuid
+  guardaId     String     @map("guarda_id") @db.Uuid
+  numeroPc     Int        @map("numero_pc")
+  estado       String     @default("PENDIENTE_APROBACION") @db.VarChar(24)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  acceptedAt   DateTime?  @map("accepted_at") @db.Timestamptz(6)
+  room         Room       @relation(fields: [roomId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  instructor   User       @relation("LoanInstructor", fields: [instructorId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  guard        User       @relation("LoanGuard", fields: [guardaId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([roomId, createdAt(sort: Desc)], map: "idx_loans_room_created")
+  @@map("loans")
+}
+
+model Incident {
+  id          BigInt    @id @default(autoincrement())
+  equipmentId String    @map("equipment_id") @db.Uuid
+  reportedBy  String    @map("reported_by") @db.Uuid
+  descripcion String    @db.Text
+  prioridad   String    @db.VarChar(10)
+  estado      String    @default("PENDIENTE") @db.VarChar(16)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  equipment   Equipment @relation(fields: [equipmentId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+  reporter    User      @relation("IncidentReporter", fields: [reportedBy], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([equipmentId, estado], map: "idx_incidents_equipment_status")
+  @@map("incidents")
+}</pre>
+                            <p class="font-sans p-4 text-[11px] text-slate-600">El modelo describe las tablas y relaciones; <code>bd.sql</code> también contiene restricciones <code>CHECK</code> que no están expresadas en este schema. Para el aprendizaje, ejecuta primero el SQL y luego genera el cliente.</p>
+                        </details>
+
+                        <details class="border border-slate-200 rounded-xl">
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">Archivo completo: server.ts</summary>
+                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import 'dotenv/config';
+import app from './src/app';
+import { prisma } from './src/db/prisma';
+
+const port = Number(process.env.PORT ?? 5000);
+const describeStartupError = (error: unknown): string =&gt; {
+  if (
+    typeof error === 'object' &amp;&amp;
+    error !== null &amp;&amp;
+    'code' in error &amp;&amp;
+    typeof error.code === 'string'
+  ) {
+    return error.code;
+  }
+  return error instanceof Error ? error.name : 'Unknown error';
+};
+
+const startServer = async (): Promise&lt;void&gt; =&gt; {
+  await prisma.$connect();
+  const server = app.listen(port, () =&gt; {
+    console.log(`Servidor ControlLabs corriendo en http://localhost:${port}`);
+  });
+  server.once('error', (error: NodeJS.ErrnoException) =&gt; {
+    console.error('No se pudo abrir el puerto HTTP:', error.code ?? error.name);
+    process.exitCode = 1;
+    void prisma.$disconnect().catch((disconnectError: unknown) =&gt; {
+      console.error('Error al cerrar la conexión de Prisma:', disconnectError);
+      process.exitCode = 1;
+    });
+  });
+
+  let shuttingDown = false;
+  const shutdown = (signal: string): void =&gt; {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.info(`Señal ${signal}: cerrando servidor y conexión a PostgreSQL.`);
+    server.close((error) =&gt; {
+      if (error) {
+        console.error('Error al cerrar el servidor HTTP:', error);
+        process.exitCode = 1;
+      }
+      void prisma.$disconnect().catch((disconnectError: unknown) =&gt; {
+        console.error('Error al cerrar la conexión de Prisma:', disconnectError);
+        process.exitCode = 1;
+      });
+    });
+  };
+
+  process.once('SIGINT', () =&gt; shutdown('SIGINT'));
+  process.once('SIGTERM', () =&gt; shutdown('SIGTERM'));
+};
+
+void startServer().catch((error: unknown) =&gt; {
+  console.error(
+    'No se pudo iniciar ControlLabs o conectar con PostgreSQL. Revisa PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD y la disponibilidad del servidor.',
+    describeStartupError(error)
+  );
+  process.exitCode = 1;
+  void prisma.$disconnect().catch((disconnectError: unknown) =&gt; {
+    console.error('Error al cerrar la conexión de Prisma:', disconnectError);
+    process.exitCode = 1;
+  });
+});</pre>
+                        </details>
+
+                        <details class="border border-slate-200 rounded-xl">
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">Archivo completo: src/middlewares/logger.middleware.ts</summary>
+                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { Request, Response, NextFunction } from 'express';
+
+export const requestLogger = (
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): void =&gt; {
+  const timestamp = new Date().toISOString();
+  console.log(`[AUDIT SENA] [${timestamp}] ${req.method} ${req.originalUrl}`);
+  next();
+};</pre>
+                        </details>
+
+                        <details class="border border-slate-200 rounded-xl">
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">Archivo completo: src/routes/index.ts</summary>
+                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { Router } from 'express';
+import loanRoutes from './loan.routes';
+
+const router = Router();
+router.use('/loans', loanRoutes);
+
+export default router;</pre>
+                        </details>
+
+                        <details class="border border-slate-200 rounded-xl">
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">Archivo completo: src/app.ts</summary>
+                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import express, { Request, Response } from 'express';
+import cors from 'cors';
+import apiRoutes from './routes';
+import { requestLogger } from './middlewares/logger.middleware';
+import { globalErrorHandler } from './middlewares/errorHandler.middleware';
+
+const app = express();
+
+app.use(cors());
+app.use(requestLogger);
+app.use(express.json());
+
+app.get('/api/v1/health', (_req: Request, res: Response): void =&gt; {
+  res.status(200).json({
+    status: 'success',
+    message: 'ControlLabs API operando correctamente',
+    timestamp: new Date().toISOString()
+  });
+});
+
+app.use('/api/v1', apiRoutes);
+
+if (process.env.NODE_ENV !== 'production') {
+  app.get('/__test/error', (_req, _res, next) =&gt; {
+    next(new Error('Error de prueba'));
+  });
+}
+
+app.use((_req, res) =&gt; {
+  res.status(404).json({ success: false, error: 'Ruta no encontrada.' });
+});
+
+app.use(globalErrorHandler);
+
+export default app;</pre>
+                            <p class="font-sans p-4 text-[11px] text-slate-600">El manejador global va después de los routers. Los rechazos de controladores asíncronos pasan a <code>next(error)</code> y llegan a ese manejador.</p>
+                        </details>
+                    </section>
+
                     <section class="bg-white text-slate-800 p-5 md:p-7 rounded-2xl space-y-5">
                         <div class="border-l-4 border-sena-blue pl-4">
-                            <h4 class="font-sans font-bold text-xl">Implementación de las capas de aplicación</h4>
-                            <p class="font-sans text-xs text-slate-600 mt-1">Los archivos que indican “completo” incluyen sus imports y se pueden reemplazar tal cual. Los bloques llamados extracto muestran una operación representativa, no un archivo completo; para configurar PostgreSQL y ejecutar el proyecto, sigue primero la ruta anterior y conserva los archivos de infraestructura del repositorio.</p>
+                            <h4 class="font-sans font-bold text-xl">Archivos completos y fragmentos explicativos</h4>
+                            <p class="font-sans text-xs text-slate-600 mt-1">Los bloques identificados como “archivo completo” incluyen todo el contenido que debe guardarse en esa ruta. Los bloques identificados como “extracto” son solo para explicar una operación: no los pegues como archivo. La configuración de Prisma también tiene sus archivos completos en el paso de infraestructura que sigue.</p>
                         </div>
 
                         <div class="bg-amber-50 border border-amber-200 p-4 rounded-xl font-sans text-[11px] text-amber-950 space-y-1">
-                                    <p><strong>Antes de pegar:</strong> conserva <code>src/middlewares/logger.middleware.ts</code>, <code>src/routes/index.ts</code> y el montaje de la aplicación de la sesión anterior. Conserva tu <code>.env</code> existente y agrega por separado <code>PGHOST</code>, <code>PGPORT</code>, <code>PGDATABASE</code>, <code>PGUSER</code>, <code>PGPASSWORD</code> y <code>PGSCHEMA</code>; no agregues una URL ni crees otro archivo.</p>
-                                    <p>La integración añade <code>prisma/schema.prisma</code>, <code>src/db/prisma.ts</code> y <code>src/repositories/prisma-loan.repository.ts</code>; <code>src/container.ts</code> inyecta el repositorio Prisma. <code>server.ts</code> carga variables de entorno, abre la conexión antes de escuchar y la cierra al apagar. Se conservan el DTO, el servicio y el middleware global de errores.</p>
+                                    <p><strong>Antes de pegar:</strong> conserva tu <code>.env</code> existente y agrega las variables separadas de PostgreSQL; no agregues una URL ni crees otro archivo. Esta pestaña incluye bloques completos para reemplazar los archivos y los enumera por ruta.</p>
+                                    <p>La aplicación carga la configuración desde <code>src/db/database-url.ts</code>, instancia Prisma una vez en <code>src/db/prisma.ts</code> y el CLI usa <code>prisma.config.ts</code>. El <code>container.ts</code> inyecta el repositorio; el servidor conecta antes de escuchar y desconecta al cerrar.</p>
                         </div>
 
                         <details open class="border border-slate-200 rounded-xl">
@@ -602,12 +910,12 @@ PGSCHEMA=public</pre>
   guardaId: string;
   numeroPc: number;
 }</pre>
-                            <p class="font-sans p-4 text-[11px] text-slate-600"><strong>¿Es obligatoria la interfaz?</strong> No. Una interfaz TypeScript no existe en tiempo de ejecución y el tipado estructural permite pasar cualquier objeto con esos métodos. Aquí se conserva porque es un contrato pequeño que evita que <code>LoanService</code> importe la clase Prisma y facilita usar un fake en pruebas. La alternativa más corta es tipar el constructor directamente como <code>PrismaLoanRepository</code>; es razonable en un ejemplo de un solo adaptador, a cambio de acoplar el servicio a infraestructura.</p>
+                            <p class="font-sans p-4 text-[11px] text-slate-600"><strong>¿Para qué sirve este DTO?</strong> Esta interfaz describe la forma de los datos que acepta la petición. No es el contrato del repositorio. El contrato de persistencia, <code>LoanRepository</code>, aparece completo en el paso 2 y permite que <code>LoanService</code> no importe la clase Prisma.</p>
                                     <p class="font-sans p-4 text-[11px] text-slate-600"><code>roomId</code>, <code>instructorId</code> y <code>guardaId</code> corresponden a las FK del préstamo; <code>numeroPc</code> corresponde a <code>loans.numero_pc</code>. El repositorio Prisma traduce las propiedades camelCase a columnas snake_case; id/fechas/estado no vienen del cliente. El esquema no asigna activos concretos al préstamo. IDs enviados por body son datos de práctica, no identidad confiable; con autenticación, <code>guardaId</code> debe salir de la identidad verificada.</p>
                                 </details>
 
                                 <details open class="border border-slate-200 rounded-xl">
-                                    <summary class="cursor-pointer p-4 font-sans font-bold text-sm">0.1 Reemplazar src/middlewares/validateLoan.middleware.ts — comprobar el DTO real</summary>
+                                    <summary class="cursor-pointer p-4 font-sans font-bold text-sm">0.1 Archivo completo: src/middlewares/validateLoan.middleware.ts</summary>
                                     <pre class="bg-slate-950 text-sky-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { Request, Response, NextFunction } from 'express';
 import { ICreateLoanDTO } from '../dtos/loan.dto';
 
@@ -651,14 +959,9 @@ export const validateLoanPayload = (
     return;
   }
   next();
-};</pre>
-                                    <p class="font-sans p-4 text-[11px] text-slate-600">Este primer bloque define los imports, helpers y <code>validateLoanPayload</code>. No comprueba que <code>numeroPc</code> sea positivo: esa regla del servicio se aplaza. El siguiente bloque se agrega al mismo archivo para validar query y parámetros de ruta.</p>
-                                </details>
+};
 
-                                <details class="border border-slate-200 rounded-xl">
-                                    <summary class="cursor-pointer p-4 font-sans font-bold text-sm">0.2 Validar formato de query y parámetro en la capa HTTP</summary>
-                                    <p class="p-4 font-sans text-[11px] text-slate-600">Agrega estas dos funciones al final de <code>src/middlewares/validateLoan.middleware.ts</code> del paso 0.1. El identificador de ruta debe caber en BIGINT positivo; el filtro <code>roomId</code>, si se envía, debe ser UUID. Son validaciones HTTP, no reglas de negocio.</p>
-                                    <pre class="bg-slate-950 text-sky-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">export const validateLoanIdParameter = (
+export const validateLoanIdParameter = (
   req: Request&lt;{ id: string }&gt;,
   res: Response,
   next: NextFunction
@@ -703,6 +1006,12 @@ export const validateLoanSearchQuery = (
 
   next();
 };</pre>
+                                    <p class="font-sans p-4 text-[11px] text-slate-600">Este bloque es el archivo entero: guárdalo tal cual. Comprueba estructura/tipos del body y formatos UUID/BIGINT; no consulta la BD ni valida reglas de negocio. La cantidad positiva sigue protegida por el CHECK de PostgreSQL, no por el servicio.</p>
+                                </details>
+
+                                <details class="border border-slate-200 rounded-xl">
+                                    <summary class="cursor-pointer p-4 font-sans font-bold text-sm">0.2 Responsabilidad de cada validador</summary>
+                                    <p class="p-4 font-sans text-[11px] text-slate-600">Las tres funciones están incluidas en el archivo completo del paso 0.1. El middleware actúa antes del controller y rechaza formatos HTTP incorrectos; el servicio sigue coordinando persistencia sin añadir reglas de negocio para crear o listar.</p>
                                 </details>
 
                                 <details open class="border border-slate-200 rounded-xl">
@@ -721,7 +1030,7 @@ export class DomainError extends Error {
                         </details>
 
                         <details class="border border-slate-200 rounded-xl">
-                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">2. Crear src/repositories/loan.repository.ts — contrato de persistencia</summary>
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">2. Archivo completo: src/repositories/loan.repository.ts — contrato de persistencia</summary>
                             <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { ICreateLoanDTO } from '../dtos/loan.dto';
 
 export type LoanStatus = 'PENDIENTE_APROBACION' | 'APROBADO_Y_FIRMADO';
@@ -750,19 +1059,112 @@ export interface LoanRepository {
                         </details>
 
                         <details open class="border border-emerald-200 rounded-xl">
-                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">3. Persistir con src/repositories/prisma-loan.repository.ts</summary>
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">3. Archivo completo: src/repositories/prisma-loan.repository.ts</summary>
                             <div class="p-4 font-sans text-[11px] text-slate-700 space-y-2">
                                 <p>El repositorio recibe el cliente Prisma compartido y ejecuta operaciones tipadas. Prisma construye consultas parametrizadas: no se concatena el body con SQL. Los UUID que no existen fallan por la FK; P2003/P2004 se traducen a errores esperados y todo otro fallo se propaga al handler global.</p>
                             </div>
-                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">const loan = await this.database.loan.create({
-  data: {
-    roomId: input.roomId,
-    instructorId: input.instructorId,
-    guardaId: input.guardaId,
-    numeroPc: input.numeroPc
+                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { Loan as PrismaLoan, Prisma, PrismaClient } from '@prisma/client';
+import { ICreateLoanDTO } from '../dtos/loan.dto';
+import { DomainError } from '../errors/domain.error';
+import {
+  Loan,
+  LoanFilters,
+  LoanRepository,
+  LoanStatus
+} from './loan.repository';
+
+const toLoanStatus = (value: string): LoanStatus =&gt; {
+  if (value === 'PENDIENTE_APROBACION' || value === 'APROBADO_Y_FIRMADO') {
+    return value;
   }
-});
-return this.toDomain(loan);</pre>
+  throw new Error(`Estado de préstamo no reconocido en la base de datos: ${value}`);
+};
+
+export class PrismaLoanRepository implements LoanRepository {
+  constructor(private readonly database: PrismaClient) {}
+
+  public async create(input: ICreateLoanDTO): Promise&lt;Loan&gt; {
+    try {
+      const loan = await this.database.loan.create({
+        data: {
+          roomId: input.roomId,
+          instructorId: input.instructorId,
+          guardaId: input.guardaId,
+          numeroPc: input.numeroPc
+        }
+      });
+      return this.toDomain(loan);
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &amp;&amp;
+        error.code === 'P2003'
+      ) {
+        throw new DomainError(
+          'VALIDATION_ERROR',
+          'La sala, el instructor o el guarda indicados no existen.'
+        );
+      }
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &amp;&amp;
+        error.code === 'P2004'
+      ) {
+        throw new DomainError(
+          'VALIDATION_ERROR',
+          'Los datos del préstamo incumplen una restricción de la base de datos.'
+        );
+      }
+      throw error;
+    }
+  }
+
+  public async findAll(filters: LoanFilters = {}): Promise&lt;Loan[]&gt; {
+    const loans = await this.database.loan.findMany({
+      where: filters.roomId ? { roomId: filters.roomId } : undefined,
+      orderBy: { createdAt: 'desc' }
+    });
+    return loans.map((loan) =&gt; this.toDomain(loan));
+  }
+
+  public async findById(id: string): Promise&lt;Loan | null&gt; {
+    const loan = await this.database.loan.findUnique({
+      where: { id: BigInt(id) }
+    });
+    return loan ? this.toDomain(loan) : null;
+  }
+
+  public async updateStatus(
+    id: string,
+    expectedStatus: LoanStatus,
+    status: LoanStatus
+  ): Promise&lt;Loan | null&gt; {
+    const result = await this.database.loan.updateMany({
+      where: {
+        id: BigInt(id),
+        estado: expectedStatus
+      },
+      data: {
+        estado: status,
+        acceptedAt:
+          status === 'APROBADO_Y_FIRMADO' ? new Date() : null
+      }
+    });
+
+    return result.count === 0 ? null : this.findById(id);
+  }
+
+  private toDomain(loan: PrismaLoan): Loan {
+    return {
+      id: loan.id.toString(),
+      roomId: loan.roomId,
+      instructorId: loan.instructorId,
+      guardaId: loan.guardaId,
+      numeroPc: loan.numeroPc,
+      estado: toLoanStatus(loan.estado),
+      createdAt: loan.createdAt.toISOString(),
+      acceptedAt: loan.acceptedAt?.toISOString() ?? null
+    };
+  }
+}</pre>
                             <p class="font-sans p-4 text-[11px] text-slate-600"><code>create</code> no manda id ni marcas de tiempo: PostgreSQL genera el BIGINT y aplica los defaults. El adaptador convierte el BigInt a texto para que la respuesta sea JSON serializable y preserve precisión.</p>
                         </details>
 
@@ -792,19 +1194,26 @@ export class LoanService {
   }
 
   public async acceptLoan(id: string): Promise&lt;Loan&gt; {
-    const updated = await this.loanRepository.updateStatus(
-      id, 'PENDIENTE_APROBACION', 'APROBADO_Y_FIRMADO'
+    const updatedLoan = await this.loanRepository.updateStatus(
+      id,
+      'PENDIENTE_APROBACION',
+      'APROBADO_Y_FIRMADO'
     );
-    if (updated) return updated;
-    const current = await this.loanRepository.findById(id);
-    if (!current) throw new DomainError('NOT_FOUND', 'No existe el préstamo.');
-    throw new DomainError('CONFLICT', 'El préstamo ya fue aceptado.');
+    if (updatedLoan) {
+      return updatedLoan;
+    }
+
+    const currentLoan = await this.loanRepository.findById(id);
+    if (!currentLoan) {
+      throw new DomainError('NOT_FOUND', `No existe un préstamo con identificador ${id}.`);
+    }
+    throw new DomainError('CONFLICT', 'El préstamo ya fue aceptado y no puede aceptarse nuevamente.');
   }
 }</pre>
                         </details>
 
                         <details class="border border-slate-200 rounded-xl">
-                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">5. Crear src/container.ts — conectar implementaciones</summary>
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">5. Archivo completo: src/container.ts — conectar implementaciones</summary>
                             <pre class="bg-slate-950 text-amber-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { prisma } from './db/prisma';
 import { PrismaLoanRepository } from './repositories/prisma-loan.repository';
 import { LoanService } from './services/loan.service';
@@ -815,7 +1224,7 @@ export const loanService = new LoanService(loanRepository);</pre>
                         </details>
 
                         <details open class="border border-slate-200 rounded-xl">
-                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">6. Reemplazar src/controllers/loan.controller.ts — imports y endpoints completos</summary>
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">6. Archivo completo: src/controllers/loan.controller.ts</summary>
                             <pre class="bg-slate-950 text-emerald-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { NextFunction, Request, Response } from 'express';
 import { loanService } from '../container';
 import { ICreateLoanDTO } from '../dtos/loan.dto';
@@ -876,7 +1285,7 @@ export class LoanController {
                         </details>
 
                         <details class="border border-slate-200 rounded-xl">
-                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">7. Reemplazar src/middlewares/errorHandler.middleware.ts — conservar el contrato de la Sesión 3</summary>
+                            <summary class="cursor-pointer p-4 font-sans font-bold text-sm">7. Archivo completo: src/middlewares/errorHandler.middleware.ts</summary>
                             <pre class="bg-slate-950 text-purple-300 p-4 rounded-b-xl overflow-x-auto text-[11px] leading-relaxed">import { Request, Response, NextFunction } from 'express';
 import { DomainError } from '../errors/domain.error';
 
@@ -995,8 +1404,8 @@ export class DomainError extends Error {
                         </article>
 
                         <article class="border border-slate-200 rounded-xl p-4 space-y-3">
-                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 2.</span> Crear el contrato del repositorio</h5>
-                            <p class="font-sans text-xs text-slate-600"><code>src/repositories/loan.repository.ts</code> define el contrato de operaciones, y <code>prisma-loan.repository.ts</code> lo implementa usando Prisma. El servicio depende de la interfaz y no conoce la base de datos.</p>
+                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 2.</span> Extracto del contrato del repositorio</h5>
+                            <p class="font-sans text-xs text-slate-600">Este bloque enseña solo la interfaz, no es un archivo completo porque omite los tipos del dominio y el import. Para copiar el archivo, usa el bloque “Contrato de persistencia” completo que aparece antes en esta misma pestaña. <code>PrismaLoanRepository</code> implementa el contrato usando Prisma.</p>
                             <ul class="font-sans text-[11px] text-slate-600 list-disc list-inside space-y-1">
                                 <li><code>Loan</code> representa un préstamo ya creado, incluyendo id, estado y marcas de tiempo.</li>
                                 <li><code>LoanStatus</code> limita estados a los valores admitidos: evita actualizar con cualquier texto arbitrario.</li>
@@ -1028,7 +1437,7 @@ export class DomainError extends Error {
                         </article>
 
                         <article class="border border-slate-200 rounded-xl p-4 space-y-3">
-                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 4.</span> Crear el servicio y sus casos de uso</h5>
+                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 4.</span> Extracto del servicio y sus casos de uso</h5>
                             <p class="font-sans text-xs text-slate-600"><code>src/services/loan.service.ts</code> — recibe el contrato <code>LoanRepository</code> y coordina las operaciones, sin conocer Express ni Prisma. Por ahora no agrega validaciones de reglas de negocio al crear/listar: esas reglas quedan aplazadas. Las restricciones estructurales de la base de datos siguen activas.</p>
                             <pre class="bg-slate-950 text-sky-300 p-4 rounded-xl overflow-x-auto text-[11px] leading-relaxed">constructor(private readonly loanRepository: LoanRepository) {}
 
@@ -1060,7 +1469,7 @@ async getLoanDetail(id: string): Promise&lt;Loan&gt; {
                         </article>
 
                         <article class="border border-slate-200 rounded-xl p-4 space-y-3">
-                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 5.</span> Comprender la aceptación como transición de estado</h5>
+                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 5.</span> Extracto de aceptación como transición de estado</h5>
                             <p class="font-sans text-xs text-slate-600"><code>validateLoanIdParameter</code> comprueba el formato antes de llegar al servicio. <code>LoanService.acceptLoan</code> mantiene el comportamiento que ya tenía el endpoint: solo acepta desde <code>PENDIENTE_APROBACION</code>; si no se actualizó, diferencia inexistente (<code>404</code>) de ya aceptado (<code>409</code>).</p>
                             <pre class="bg-slate-950 text-sky-300 p-4 rounded-xl overflow-x-auto text-[11px] leading-relaxed">const updated = await repository.updateStatus(
   id,
@@ -1119,7 +1528,7 @@ export const loanService = new LoanService(loanRepository);</pre>
                         </article>
 
                         <article class="border border-slate-200 rounded-xl p-4 space-y-3">
-                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 7.</span> Hacer que el controlador delegue al servicio</h5>
+                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 7.</span> Extracto del controlador (no es el archivo completo)</h5>
                             <p class="font-sans text-xs text-slate-600"><code>src/controllers/loan.controller.ts</code> — recibe los valores de Express, llama al servicio y transforma el resultado en HTTP. Para crear, retorna <code>201 Created</code>; para consultar o aceptar, <code>200 OK</code>. Cada handler async recibe <code>next</code> y delega errores al middleware global.</p>
                             <pre class="bg-slate-950 text-emerald-300 p-4 rounded-xl overflow-x-auto text-[11px] leading-relaxed">public static createLoan = async (
   req: Request&lt;Record&lt;string, string&gt;, unknown, ICreateLoanDTO&gt;,
@@ -1132,7 +1541,7 @@ export const loanService = new LoanService(loanRepository);</pre>
                         </article>
 
                         <article class="border border-slate-200 rounded-xl p-4 space-y-3">
-                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 8.</span> Conectar router y mantener la validación de la Sesión 3</h5>
+                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 8.</span> Extracto de rutas (no es el archivo completo)</h5>
                             <p class="font-sans text-xs text-slate-600"><code>src/routes/loan.routes.ts</code> ya define la secuencia del POST. El validador corre antes del controlador; si responde <code>400</code>, el caso de uso no se ejecuta. Las demás rutas delegan al controlador correspondiente.</p>
                             <pre class="bg-slate-950 text-emerald-300 p-4 rounded-xl overflow-x-auto text-[11px] leading-relaxed">router.post('/', validateLoanPayload, LoanController.createLoan);
 router.get('/search', validateLoanSearchQuery, LoanController.getLoansByFilter);
@@ -1142,7 +1551,7 @@ router.put('/:id/accept', validateLoanIdParameter, LoanController.acceptLoanInve
                         </article>
 
                         <article class="border border-slate-200 rounded-xl p-4 space-y-3">
-                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 9.</span> Traducir errores al protocolo HTTP en un único punto</h5>
+                            <h5 class="font-sans font-bold text-sm"><span class="text-sena-green">Paso 9.</span> Responsabilidad del manejador global (sin código para copiar)</h5>
                             <p class="font-sans text-xs text-slate-600"><code>src/middlewares/errorHandler.middleware.ts</code> — reconoce <code>DomainError</code> y mapea sus códigos a HTTP: <code>VALIDATION_ERROR → 400</code>, <code>NOT_FOUND → 404</code>, <code>CONFLICT → 409</code>. El servicio no conoce esos números; el controller pasa cualquier excepción con <code>next(error)</code>.</p>
                             <ul class="font-sans text-[11px] text-slate-600 list-disc list-inside space-y-1">
                                 <li>JSON malformado sigue respondiendo <code>400</code> (error del parser, no del servicio).</li>
@@ -1159,9 +1568,9 @@ router.put('/:id/accept', validateLoanIdParameter, LoanController.acceptLoanInve
 npm run dev</pre>
                             <p class="font-sans text-xs text-slate-600">Envía desde Postman/Thunder Client o una terminal estas peticiones y comprueba tanto el status como el JSON:</p>
                             <p class="font-sans text-[11px] text-slate-600">Antes, crea la base y ejecuta <code>bd.sql</code>. Ese script asigna UUID aleatorios a las salas; obtén el de la sala de prueba con <code>SELECT id FROM rooms WHERE nombre = 'Sala 301';</code> y sustituye el UUID de ejemplo en las peticiones. Los UUID de instructor y guarda del ejemplo sí corresponden a los usuarios sembrados por el script.</p>
-                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-xl overflow-x-auto text-[11px] leading-relaxed">POST http://localhost:5000/api/v1/loans
+                            <pre class="bg-slate-950 text-emerald-300 p-4 rounded-xl overflow-x-auto text-[11px] leading-relaxed">POST http://localhost:&lt;PORT&gt;/api/v1/loans
 {
-  "roomId": "d3eebc99-9c0b-4ef8-bb6d-6bb9bd380d44",
+  "roomId": "&lt;UUID real de la sala&gt;",
   "instructorId": "c2eebc99-9c0b-4ef8-bb6d-6bb9bd380c33",
   "guardaId": "b1eebc99-9c0b-4ef8-bb6d-6bb9bd380b22",
   "numeroPc": 1
@@ -1182,7 +1591,7 @@ PUT  http://localhost:&lt;PORT&gt;/api/v1/loans/&lt;id devuelto&gt;/accept → 4
                                 <li><code>requestLogger</code> registra la petición; <code>express.json()</code> convierte JSON válido en <code>req.body</code>.</li>
                                 <li><code>validateLoanPayload</code> comprueba el contrato del DTO. Si falla, contesta 400 y el flujo termina.</li>
                                 <li><code>LoanController</code> toma el body y llama a <code>loanService.createLoan</code>.</li>
-                                <li><code>LoanService</code> aplica la regla de negocio y pide la creación al contrato <code>LoanRepository</code>.</li>
+                                <li><code>LoanService</code> coordina la creación delegándola al contrato <code>LoanRepository</code>; en este caso no añade reglas de negocio.</li>
                                 <li><code>PrismaLoanRepository</code> ejecuta el insert; PostgreSQL genera id/estado/fechas y el repositorio mapea la fila.</li>
                                 <li>El controller responde 201 con el recurso creado.</li>
                             </ol>
@@ -1196,7 +1605,7 @@ PUT  http://localhost:&lt;PORT&gt;/api/v1/loans/&lt;id devuelto&gt;/accept → 4
                                     <tbody class="text-amber-950">
                                         <tr class="border-b border-amber-200"><td class="p-2">Payload tiene los campos y tipos esperados</td><td class="p-2">validateLoanPayload</td><td class="p-2">Implementada; 400 si falla</td></tr>
                                         <tr class="border-b border-amber-200"><td class="p-2">Cantidad de computadores positiva</td><td class="p-2">PostgreSQL CHECK (sin regla en LoanService)</td><td class="p-2">La regla de negocio del servicio queda aplazada; se conserva integridad de BD</td></tr>
-                                        <tr class="border-b border-amber-200"><td class="p-2">Nuevo préstamo inicia pendiente</td><td class="p-2">LoanRepository.create</td><td class="p-2">Implementada</td></tr>
+                                        <tr class="border-b border-amber-200"><td class="p-2">Nuevo préstamo inicia pendiente</td><td class="p-2">DEFAULT de PostgreSQL</td><td class="p-2">Implementada</td></tr>
                                         <tr class="border-b border-amber-200"><td class="p-2">Aceptar solo una vez desde pendiente</td><td class="p-2">Service + updateStatus condicional</td><td class="p-2">Implementada; 409 en conflicto</td></tr>
                                         <tr class="border-b border-amber-200"><td class="p-2">Ambiente/personas existen y están activos</td><td class="p-2">Service + repositorios de catálogos</td><td class="p-2">Pendiente: no existen esos adaptadores</td></tr>
                                         <tr class="border-b border-amber-200"><td class="p-2">Trazabilidad de activos entregados y devueltos</td><td class="p-2">Requiere asociación préstamo-equipo</td><td class="p-2">Fuera del esquema actual</td></tr>
@@ -1208,7 +1617,7 @@ PUT  http://localhost:&lt;PORT&gt;/api/v1/loans/&lt;id devuelto&gt;/accept → 4
                         </div>
                     </section>
 
-                    <span class="text-amber-400 font-bold block">Referencia del contrato: src/repositories/loan.repository.ts</span>
+                    <span class="text-amber-400 font-bold block">Extracto del contrato (no copiar como archivo): src/repositories/loan.repository.ts</span>
                     <pre class="bg-slate-950 text-emerald-300 p-5 rounded-2xl overflow-x-auto text-[11px] leading-relaxed">import { ICreateLoanDTO } from '../dtos/loan.dto';
 
 export type LoanStatus = 'PENDIENTE_APROBACION' | 'APROBADO_Y_FIRMADO';
@@ -1227,7 +1636,7 @@ export interface LoanRepository {
   updateStatus(id: string, expectedStatus: LoanStatus, status: LoanStatus): Promise&lt;Loan | null&gt;;
 }</pre>
 
-                    <span class="text-amber-400 font-bold block pt-4">Referencia del caso de uso: src/services/loan.service.ts</span>
+                    <span class="text-amber-400 font-bold block pt-4">Extracto del caso de uso (no copiar como archivo): src/services/loan.service.ts</span>
                     <pre class="bg-slate-950 text-sky-300 p-5 rounded-2xl overflow-x-auto text-[11px] leading-relaxed">public createLoan(input: ICreateLoanDTO): Promise&lt;Loan&gt; {
   return this.loanRepository.create(input);
 }
@@ -1242,7 +1651,7 @@ public async acceptLoan(id: string): Promise&lt;Loan&gt; {
   throw new DomainError('CONFLICT', 'El préstamo ya fue aceptado.');
 }</pre>
 
-                    <span class="text-amber-400 font-bold block pt-4">Referencia HTTP — controller → service → repositorio</span>
+                    <span class="text-amber-400 font-bold block pt-4">Extractos HTTP — controller → service → repositorio (no copiar como archivos)</span>
                     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         <pre class="bg-slate-950 text-emerald-300 p-5 rounded-2xl overflow-x-auto text-[11px] leading-relaxed">// Controller async: propaga explícitamente el error
 try {

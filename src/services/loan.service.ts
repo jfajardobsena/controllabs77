@@ -6,6 +6,7 @@ export class LoanService {
   constructor(private readonly loanRepository: LoanRepository) {}
 
   public createLoan(input: ICreateLoanDTO): Promise<Loan> {
+    
     return this.loanRepository.create(input);
   }
 
@@ -13,10 +14,13 @@ export class LoanService {
     return this.loanRepository.findAll(filters);
   }
 
-  public async getLoanDetail(id: string): Promise<Loan> {
+  public async getLoanDetail(id: string, instructorId?: string): Promise<Loan> {
     const loan = await this.loanRepository.findById(id);
     if (!loan) {
       throw new DomainError('NOT_FOUND', `No existe un préstamo con identificador ${id}.`);
+    }
+    if (instructorId && loan.instructorId !== instructorId) {
+      throw new DomainError('FORBIDDEN', 'No tienes permiso para consultar este préstamo.');
     }
     return loan;
   }
