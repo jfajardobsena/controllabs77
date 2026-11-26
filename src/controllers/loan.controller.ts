@@ -15,7 +15,7 @@ export class LoanController {
       }
       const loan = await loanService.createLoan({
         ...req.body,
-        instructorId: req.user.id
+        guardaId: req.user.id
       });
       res.status(201).json({ success: true, data: loan });
     } catch (error) {
@@ -32,7 +32,8 @@ export class LoanController {
       const { roomId } = req.query;
       const loans = await loanService.getLoans({
         roomId,
-        ...(req.user?.rol === 'INSTRUCTOR' ? { instructorId: req.user.id } : {})
+        ...(req.user?.rol === 'INSTRUCTOR' ? { instructorId: req.user.id } : {}),
+        ...(req.user?.rol === 'GUARDA' ? { guardaId: req.user.id } : {})
       });
       res.status(200).json({ success: true, data: loans });
     } catch (error) {
@@ -48,7 +49,11 @@ export class LoanController {
     try {
       const loan = await loanService.getLoanDetail(
         req.params.id,
-        req.user?.rol === 'INSTRUCTOR' ? req.user.id : undefined
+        req.user?.rol === 'INSTRUCTOR'
+          ? { instructorId: req.user.id }
+          : req.user?.rol === 'GUARDA'
+            ? { guardaId: req.user.id }
+            : {}
       );
       res.status(200).json({ success: true, data: loan });
     } catch (error) {
@@ -62,7 +67,10 @@ export class LoanController {
     next: NextFunction
   ): Promise<void> => {
     try {
-      const loan = await loanService.acceptLoan(req.params.id);
+      if (!req.user) {
+        throw new DomainError('UNAUTHORIZED', 'Debes iniciar sesión para continuar.');
+      }
+      const loan = await loanService.acceptLoan(req.params.id, req.user.id);
       res.status(200).json({ success: true, data: loan });
     } catch (error) {
       next(error);

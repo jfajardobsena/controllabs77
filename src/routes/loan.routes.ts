@@ -10,7 +10,7 @@ import { authenticate, authorize } from '../middlewares/auth.middleware';
 const router = Router();
 
 router.use(authenticate);
-router.post('/', authorize('INSTRUCTOR'), validateLoanPayload, LoanController.createLoan);
+router.post('/', authorize('GUARDA'), validateLoanPayload, LoanController.createLoan);
 router.get(
   '/search',
   authorize('ADMIN', 'GUARDA', 'INSTRUCTOR'),
@@ -25,7 +25,7 @@ router.get(
 );
 router.put(
   '/:id/accept',
-  authorize('ADMIN', 'GUARDA'),
+  authorize('INSTRUCTOR'),
   validateLoanIdParameter,
   LoanController.acceptLoanInventory
 );

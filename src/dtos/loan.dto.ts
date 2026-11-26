@@ -7,6 +7,6 @@ export interface ICreateLoanDTO {
 
 export interface ICreateLoanRequestDTO {
   roomId: string;
-  guardaId: string;
+  instructorId: string;
   numeroPc: number;
 }

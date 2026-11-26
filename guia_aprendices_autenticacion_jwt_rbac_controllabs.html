@@ -111,6 +111,7 @@
       <a href="#credenciales">Contraseñas</a>
       <a href="#ejecutar">Ejecutar y probar</a>
       <a href="#cierre">Cierre y solución de problemas</a>
+      <a href="#postman">Postman</a>
     </nav>
 
     <section id="objetivo">
@@ -136,14 +137,14 @@
             <tr><th>Acción</th><th><span class="role">INSTRUCTOR</span></th><th><span class="role">GUARDA</span></th><th><span class="role">ADMIN</span></th></tr>
           </thead>
           <tbody>
-            <tr><td>Solicitar un préstamo</td><td class="yes">Sí; queda asociado a su propia identidad</td><td class="no">No</td><td class="no">No</td></tr>
-            <tr><td>Buscar préstamos</td><td class="yes">Solo los propios</td><td class="yes">Todos</td><td class="yes">Todos</td></tr>
-            <tr><td>Consultar un préstamo por ID</td><td class="yes">Solo los propios</td><td class="yes">Todos</td><td class="yes">Todos</td></tr>
-            <tr><td>Aceptar un préstamo</td><td class="no">No</td><td class="yes">Sí</td><td class="yes">Sí</td></tr>
+            <tr><td>Generar un préstamo</td><td class="no">No</td><td class="yes">Sí; queda ligado al guarda autenticado</td><td class="no">No</td></tr>
+            <tr><td>Buscar préstamos</td><td class="yes">Solo los asignados</td><td class="yes">Solo los generados por él</td><td class="yes">Todos</td></tr>
+            <tr><td>Consultar un préstamo por ID</td><td class="yes">Solo los asignados</td><td class="yes">Solo los generados por él</td><td class="yes">Todos</td></tr>
+            <tr><td>Aceptar un préstamo</td><td class="yes">Sí; solo los asignados a él</td><td class="no">No</td><td class="no">No</td></tr>
           </tbody>
         </table>
       </div>
-      <p class="muted">Las rutas de préstamos requieren un token. El filtro por instructor también se aplica en el servicio de datos, no solo en la interfaz del cliente.</p>
+      <p class="muted">Las rutas requieren token. El guarda ve los préstamos que generó; el instructor, los que le asignaron; el administrador puede consultar todos.</p>
     </section>
 
     <section id="flujo">
@@ -159,7 +160,7 @@
         <li><code>bcryptjs</code> compara la contraseña con el hash guardado; la contraseña original no se almacena.</li>
         <li><code>authenticate</code> valida el token y pone el usuario autenticado en <code>req.user</code>.</li>
         <li><code>authorize(...roles)</code> permite o deniega según el rol incluido en el token.</li>
-        <li>El controlador de creación toma el identificador del instructor desde <code>req.user</code>, no confía en un ID enviado por el cliente.</li>
+        <li>El controlador toma el <code>guardaId</code> desde <code>req.user</code>; el guarda selecciona al instructor destinatario y la API valida que sea un instructor activo.</li>
       </ul>
     </section>
 
@@ -211,8 +212,8 @@ npm run db:generate</code></pre>
             <tr><td>Identidad y token</td><td><code>src/auth/roles.ts</code>, <code>src/auth/authenticated-user.ts</code>, <code>src/auth/jwt.ts</code></td><td>Tipar roles/usuario y emitir o verificar JWT.</td></tr>
             <tr><td>Credenciales</td><td><code>src/dtos/auth.dto.ts</code>, <code>src/repositories/user.repository.ts</code>, <code>src/repositories/prisma-user.repository.ts</code>, <code>src/services/auth.service.ts</code></td><td>Buscar usuarios, validar cuenta/contraseña y crear la sesión.</td></tr>
             <tr><td>HTTP de autenticación</td><td><code>src/middlewares/validateAuth.middleware.ts</code>, <code>src/controllers/auth.controller.ts</code>, <code>src/routes/auth.routes.ts</code>, <code>src/auth-container.ts</code>, <code>src/routes/index.ts</code></td><td>Validar el login, conectar el servicio y exponer login/perfil.</td></tr>
-            <tr><td>Autorización</td><td><code>src/middlewares/auth.middleware.ts</code>, <code>src/routes/loan.routes.ts</code>, <code>src/controllers/loan.controller.ts</code>, <code>src/services/loan.service.ts</code>, <code>src/repositories/loan.repository.ts</code>, <code>src/repositories/prisma-loan.repository.ts</code></td><td>Aplicar roles y limitar préstamos del instructor a su identidad.</td></tr>
-            <tr><td>Errores y entrada</td><td><code>src/errors/domain.error.ts</code>, <code>src/middlewares/errorHandler.middleware.ts</code>, <code>src/middlewares/validateLoan.middleware.ts</code>, <code>src/dtos/loan.dto.ts</code></td><td>Representar 401/403 y no aceptar un instructorId controlado por el cliente.</td></tr>
+            <tr><td>Autorización</td><td><code>src/middlewares/auth.middleware.ts</code>, <code>src/routes/loan.routes.ts</code>, <code>src/controllers/loan.controller.ts</code>, <code>src/services/loan.service.ts</code>, <code>src/repositories/loan.repository.ts</code>, <code>src/repositories/prisma-loan.repository.ts</code></td><td>Aplicar roles y limitar préstamos al guarda creador o al instructor asignado.</td></tr>
+            <tr><td>Errores y entrada</td><td><code>src/errors/domain.error.ts</code>, <code>src/middlewares/errorHandler.middleware.ts</code>, <code>src/middlewares/validateLoan.middleware.ts</code>, <code>src/dtos/loan.dto.ts</code></td><td>Representar 401/403, validar instructor destinatario y no aceptar guardaId del cliente.</td></tr>
           </tbody>
         </table>
       </div>
@@ -254,11 +255,11 @@ Content-Type: application/json
       <h3>Paso 6 · Aplica RBAC y evita suplantación</h3>
       <p>En <code>src/routes/loan.routes.ts</code>, agrega <code>router.use(authenticate)</code> y la autorización por endpoint:</p>
       <ul>
-        <li><code>POST /loans</code>: solo <code>INSTRUCTOR</code>.</li>
-        <li><code>GET /loans/search</code> y <code>GET /loans/:id</code>: los tres roles autenticados.</li>
-        <li><code>PUT /loans/:id/accept</code>: <code>ADMIN</code> o <code>GUARDA</code>.</li>
+        <li><code>POST /loans</code>: solo <code>GUARDA</code>; el guarda queda asociado como creador.</li>
+        <li><code>GET /loans/search</code> y <code>GET /loans/:id</code>: los tres roles autenticados; guardas e instructores ven solo los suyos.</li>
+        <li><code>PUT /loans/:id/accept</code>: solo <code>INSTRUCTOR</code> y únicamente si el préstamo está asignado a él.</li>
       </ul>
-      <p>En el controlador, toma <code>instructorId</code> de <code>req.user.id</code>, nunca del cuerpo del cliente. Para búsquedas y detalle, filtra o comprueba que el préstamo pertenezca al instructor. Así no basta con esconder botones en una página: la API hace cumplir los permisos.</p>
+      <p>En el controlador, toma <code>guardaId</code> de <code>req.user.id</code>, nunca del cuerpo. El <code>instructorId</code> del cuerpo señala al destinatario; el servicio verifica que sea un instructor activo. Las consultas quedan limitadas al guarda creador o al instructor asignado, según el rol.</p>
     </section>
 
     <section id="codigo-archivo">
@@ -633,30 +634,30 @@ export const authorize = (...allowedRoles: UserRole[]) =&gt; (
 FORBIDDEN: 403,</code></pre>
       </details>
       <details>
-        <summary>Paso D4 · src/dtos/loan.dto.ts — separa el cuerpo público del DTO interno</summary>
-        <p class="file-instruction">Conserva <code>ICreateLoanDTO</code> (incluye <code>instructorId</code> para el servicio) y agrega:</p>
+        <summary>Paso D4 · src/dtos/loan.dto.ts — separa el cuerpo del guarda del DTO interno</summary>
+        <p class="file-instruction">Conserva <code>ICreateLoanDTO</code> con <code>roomId</code>, <code>instructorId</code>, <code>guardaId</code> y <code>numeroPc</code>. El cuerpo HTTP del guarda contiene el instructor destinatario, pero no el guarda autenticado:</p>
         <pre><code>export interface ICreateLoanRequestDTO {
   roomId: string;
-  guardaId: string;
+  instructorId: string;
   numeroPc: number;
 }</code></pre>
       </details>
       <details>
-        <summary>Paso D5 · src/middlewares/validateLoan.middleware.ts — no aceptes instructorId del cliente</summary>
+        <summary>Paso D5 · src/middlewares/validateLoan.middleware.ts — valida el instructor destinatario</summary>
         <p class="file-instruction">Reemplaza el import del DTO y cambia el tipo que devuelve el type guard:</p>
         <pre><code>import { ICreateLoanRequestDTO } from '../dtos/loan.dto';
 
 const isCreateLoanDTO = (value: unknown): value is ICreateLoanRequestDTO =&gt; {</code></pre>
-        <p class="file-instruction">En esa función, deja solo estos campos y quita la validación de <code>loan.instructorId</code>:</p>
+        <p class="file-instruction">En esa función, permite estos campos y valida que <code>instructorId</code> también sea UUID. No aceptes <code>guardaId</code> del cliente:</p>
         <pre><code>const allowedFields = new Set([
   'roomId',
-  'guardaId',
+  'instructorId',
   'numeroPc'
 ]);
 return (
   Object.keys(loan).every((key) =&gt; allowedFields.has(key)) &amp;&amp;
   isUuid(loan.roomId) &amp;&amp;
-  isUuid(loan.guardaId) &amp;&amp;
+  isUuid(loan.instructorId) &amp;&amp;
   typeof loan.numeroPc === 'number' &amp;&amp;
   Number.isInteger(loan.numeroPc)
 );</code></pre>
@@ -675,7 +676,7 @@ import { authenticate, authorize } from '../middlewares/auth.middleware';
 const router = Router();
 
 router.use(authenticate);
-router.post('/', authorize('INSTRUCTOR'), validateLoanPayload, LoanController.createLoan);
+router.post('/', authorize('GUARDA'), validateLoanPayload, LoanController.createLoan);
 router.get(
   '/search',
   authorize('ADMIN', 'GUARDA', 'INSTRUCTOR'),
@@ -690,7 +691,7 @@ router.get(
 );
 router.put(
   '/:id/accept',
-  authorize('ADMIN', 'GUARDA'),
+  authorize('INSTRUCTOR'),
   validateLoanIdParameter,
   LoanController.acceptLoanInventory
 );
@@ -704,43 +705,102 @@ export default router;</code></pre>
 import { DomainError } from '../errors/domain.error';
 
 req: Request&lt;Record&lt;string, string&gt;, unknown, ICreateLoanRequestDTO&gt;,</code></pre>
-        <p class="file-instruction">Dentro del método <code>createLoan</code>, crea el préstamo con el ID del usuario autenticado:</p>
+        <p class="file-instruction">Dentro de <code>createLoan</code>, el guarda autenticado es el creador; el instructor destinatario viene del cuerpo validado:</p>
         <pre><code>if (!req.user) {
   throw new DomainError('UNAUTHORIZED', 'Debes iniciar sesión para continuar.');
 }
 const loan = await loanService.createLoan({
   ...req.body,
-  instructorId: req.user.id
+  guardaId: req.user.id
 });</code></pre>
-        <p class="file-instruction">Al buscar, agrega el filtro del instructor solo si su rol es <code>INSTRUCTOR</code>:</p>
+        <p class="file-instruction">Al buscar, limita al instructor por <code>instructorId</code> y al guarda por <code>guardaId</code>; el administrador sin esos filtros consulta todo:</p>
         <pre><code>const loans = await loanService.getLoans({
   roomId,
-  ...(req.user?.rol === 'INSTRUCTOR' ? { instructorId: req.user.id } : {})
+  ...(req.user?.rol === 'INSTRUCTOR' ? { instructorId: req.user.id } : {}),
+  ...(req.user?.rol === 'GUARDA' ? { guardaId: req.user.id } : {})
 });</code></pre>
-        <p class="file-instruction">Al consultar por ID, entrega el alcance opcional:</p>
+        <p class="file-instruction">Al consultar por ID, pasa el alcance correspondiente:</p>
         <pre><code>const loan = await loanService.getLoanDetail(
   req.params.id,
-  req.user?.rol === 'INSTRUCTOR' ? req.user.id : undefined
+  req.user?.rol === 'INSTRUCTOR'
+    ? { instructorId: req.user.id }
+    : req.user?.rol === 'GUARDA'
+      ? { guardaId: req.user.id }
+      : {}
 );</code></pre>
+        <p class="file-instruction">En <code>acceptLoanInventory</code>, pasa el ID del instructor autenticado al servicio:</p>
+        <pre><code>if (!req.user) {
+  throw new DomainError('UNAUTHORIZED', 'Debes iniciar sesión para continuar.');
+}
+const loan = await loanService.acceptLoan(req.params.id, req.user.id);</code></pre>
       </details>
       <details>
-        <summary>Paso D8 · Repositorio y servicio de préstamos — agrega el filtro propietario</summary>
+        <summary>Paso D8 · Repositorio y servicio de préstamos — valida destinatario y propietario</summary>
         <p class="file-instruction">En <code>src/repositories/loan.repository.ts</code>, amplía los filtros:</p>
         <pre><code>export interface LoanFilters {
   roomId?: string;
   instructorId?: string;
+  guardaId?: string;
 }</code></pre>
+        <p class="file-instruction">En el mismo contrato, agrega el método que valida el destinatario:</p>
+        <pre><code>isActiveInstructor(id: string): Promise&lt;boolean&gt;;</code></pre>
         <p class="file-instruction">En <code>src/repositories/prisma-loan.repository.ts</code>, combina ambos filtros en <code>findAll</code>:</p>
         <pre><code>where: {
   ...(filters.roomId ? { roomId: filters.roomId } : {}),
-  ...(filters.instructorId ? { instructorId: filters.instructorId } : {})
+  ...(filters.instructorId ? { instructorId: filters.instructorId } : {}),
+  ...(filters.guardaId ? { guardaId: filters.guardaId } : {})
 },</code></pre>
-        <p class="file-instruction">En <code>src/services/loan.service.ts</code>, después de comprobar que el préstamo existe en <code>getLoanDetail</code>, agrega:</p>
-        <pre><code>if (instructorId &amp;&amp; loan.instructorId !== instructorId) {
+        <p class="file-instruction">En <code>src/repositories/prisma-loan.repository.ts</code>, agrega este método:</p>
+        <pre><code>public async isActiveInstructor(id: string): Promise&lt;boolean&gt; {
+  const instructor = await this.database.user.findFirst({
+    where: { id, rol: 'INSTRUCTOR', activo: true },
+    select: { id: true }
+  });
+  return instructor !== null;
+}</code></pre>
+        <p class="file-instruction">En <code>src/services/loan.service.ts</code>, valida el instructor antes de guardar el préstamo:</p>
+        <pre><code>public async createLoan(input: ICreateLoanDTO): Promise&lt;Loan&gt; {
+  if (!(await this.loanRepository.isActiveInstructor(input.instructorId))) {
+  throw new DomainError(
+    'VALIDATION_ERROR',
+    'El instructor seleccionado no existe o no está activo.'
+  );
+  }
+  return this.loanRepository.create(input);
+}</code></pre>
+        <p class="file-instruction">En <code>getLoanDetail</code>, tras comprobar que el préstamo existe, rechaza cuando el registro no pertenece al guarda creador ni al instructor asignado que se consulta:</p>
+        <pre><code>if (
+  (ownership.instructorId &amp;&amp; loan.instructorId !== ownership.instructorId) ||
+  (ownership.guardaId &amp;&amp; loan.guardaId !== ownership.guardaId)
+) {
   throw new DomainError('FORBIDDEN', 'No tienes permiso para consultar este préstamo.');
 }</code></pre>
-        <p class="file-instruction">Agrega el parámetro opcional al método:</p>
-        <pre><code>public async getLoanDetail(id: string, instructorId?: string): Promise&lt;Loan&gt;</code></pre>
+        <p class="file-instruction">Firma del método con ambos alcances opcionales:</p>
+        <pre><code>public async getLoanDetail(
+  id: string,
+  ownership: Pick&lt;LoanFilters, 'instructorId' | 'guardaId'&gt; = {}
+): Promise&lt;Loan&gt;</code></pre>
+        <p class="file-instruction">Usa este método completo para que primero valide que el préstamo esté asignado al instructor autenticado y luego actualice únicamente su estado:</p>
+        <pre><code>public async acceptLoan(id: string, instructorId: string): Promise&lt;Loan&gt; {
+  await this.getLoanDetail(id, { instructorId });
+  const updatedLoan = await this.loanRepository.updateStatus(
+    id,
+    'PENDIENTE_APROBACION',
+    'APROBADO_Y_FIRMADO'
+  );
+  if (updatedLoan) {
+    return updatedLoan;
+  }
+
+  const currentLoan = await this.loanRepository.findById(id);
+  if (!currentLoan) {
+    throw new DomainError('NOT_FOUND', `No existe un préstamo con identificador ${id}.`);
+  }
+  if (currentLoan.instructorId !== instructorId) {
+    throw new DomainError('FORBIDDEN', 'No tienes permiso para aceptar este préstamo.');
+  }
+  throw new DomainError('CONFLICT', 'El préstamo ya fue aceptado y no puede aceptarse nuevamente.');
+}</code></pre>
       </details>
       <div class="callout">
         <strong>Al terminar esta sección:</strong> guarda los archivos y vuelve a la sección “Configurar el secreto, arrancar y probar”. Ejecuta <code>npm run db:generate</code> y <code>npm run build</code>; resuelve los errores de TypeScript antes de continuar con pruebas HTTP.
@@ -779,32 +839,41 @@ WHERE email = 'instructor.ti@sena.edu.co' AND activo = true;</code></pre>
 npm run build
 npm run dev</code></pre>
       <p>Espera el mensaje de servidor iniciado. En otra terminal, ejecuta las peticiones de abajo. En despliegues permanentes configura <code>JWT_SECRET</code> en el gestor de secretos del entorno, no en el repositorio.</p>
-      <h3>2. Inicia sesión y conserva el token en la sesión</h3>
-      <pre><code>$body = @{ email = 'instructor.ti@sena.edu.co'; password = '&lt;contraseña provisionada&gt;' } | ConvertTo-Json
-$login = Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/auth/login' -Method Post -ContentType 'application/json' -Body $body
-$token = $login.data.accessToken
-$login.data.user</code></pre>
-      <h3>3. Comprueba el token y llama una ruta protegida</h3>
-      <pre><code>$headers = @{ Authorization = "Bearer $token" }
-Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/auth/me' -Headers $headers
-Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/loans/search' -Headers $headers</code></pre>
-      <p>Las búsquedas del instructor devuelven únicamente sus préstamos. Para crear uno, usa UUID reales de una sala y un guarda existentes; el cuerpo <strong>no</strong> incluye <code>instructorId</code>:</p>
-      <pre><code>$loan = @{
+      <h3>2. Inicia sesión como guarda</h3>
+      <pre><code>$guardBody = @{ email = 'guarda.seguridad@sena.edu.co'; password = '&lt;contraseña del guarda&gt;' } | ConvertTo-Json
+$guardLogin = Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/auth/login' -Method Post -ContentType 'application/json' -Body $guardBody
+$guardToken = $guardLogin.data.accessToken
+$guardHeaders = @{ Authorization = "Bearer $guardToken" }
+Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/auth/me' -Headers $guardHeaders</code></pre>
+      <h3>3. El guarda genera un préstamo para un instructor</h3>
+      <p>Usa UUID reales de una sala y de un usuario con rol <code>INSTRUCTOR</code>. El backend asigna <code>guardaId</code> desde el token del guarda:</p>
+      <pre><code>$loanBody = @{
   roomId = '&lt;UUID_REAL_DE_SALA&gt;'
-  guardaId = '&lt;UUID_REAL_DE_GUARDA&gt;'
+  instructorId = '&lt;UUID_REAL_DE_INSTRUCTOR&gt;'
   numeroPc = 12
 } | ConvertTo-Json
-Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/loans' -Method Post -Headers $headers -ContentType 'application/json' -Body $loan</code></pre>
-      <h3>4. Verifica los casos de acceso denegado</h3>
+$createdLoan = Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/loans' -Method Post -Headers $guardHeaders -ContentType 'application/json' -Body $loanBody
+$createdLoan.data</code></pre>
+      <p>El guarda puede listar sus propios préstamos:</p>
+      <pre><code>Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/loans/search' -Headers $guardHeaders</code></pre>
+      <h3>4. Inicia sesión como el instructor asignado y acepta</h3>
+      <pre><code>$instructorBody = @{ email = 'instructor.ti@sena.edu.co'; password = '&lt;contraseña del instructor&gt;' } | ConvertTo-Json
+$instructorLogin = Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/auth/login' -Method Post -ContentType 'application/json' -Body $instructorBody
+$instructorToken = $instructorLogin.data.accessToken
+$instructorHeaders = @{ Authorization = "Bearer $instructorToken" }
+$loanId = $createdLoan.data.id
+Invoke-RestMethod -Uri "http://localhost:5000/api/v1/loans/$loanId/accept" -Method Put -Headers $instructorHeaders</code></pre>
+      <p>La aceptación solo funciona si <code>instructorId</code> del préstamo coincide con el usuario del token. El instructor puede listar únicamente los préstamos asignados a él.</p>
+      <h3>5. Verifica los casos de acceso denegado</h3>
       <div class="table-wrap">
         <table>
           <thead><tr><th>Prueba</th><th>Resultado esperado</th><th>Qué demuestra</th></tr></thead>
           <tbody>
             <tr><td>Consultar préstamos sin encabezado Authorization</td><td><code>401</code></td><td>La ruta exige identidad autenticada.</td></tr>
             <tr><td>Usar token alterado o expirado</td><td><code>401</code></td><td>La firma y expiración del JWT se verifican.</td></tr>
-            <tr><td>Instructor intenta aceptar préstamo con <code>PUT /api/v1/loans/1/accept</code></td><td><code>403</code></td><td>La identidad es válida pero su rol no tiene ese permiso.</td></tr>
-            <tr><td>Instructor consulta el préstamo de otra persona</td><td><code>403</code></td><td>Se aplica autorización sobre el recurso, además del rol.</td></tr>
-            <tr><td>Guarda acepta un préstamo pendiente válido</td><td><code>200</code></td><td>El rol autorizado puede completar la acción.</td></tr>
+            <tr><td>Guarda intenta aceptar un préstamo con su token</td><td><code>403</code></td><td>El guarda genera, pero el instructor acepta.</td></tr>
+            <tr><td>Instructor intenta aceptar un préstamo asignado a otro instructor</td><td><code>403</code></td><td>La API valida propiedad del préstamo además del rol.</td></tr>
+            <tr><td>El instructor destinatario acepta el préstamo pendiente</td><td><code>200</code></td><td>La acción se autoriza por rol y por asignación.</td></tr>
             <tr><td>JSON de login inválido</td><td><code>400</code></td><td>Los datos se validan antes del servicio.</td></tr>
           </tbody>
         </table>
@@ -834,10 +903,69 @@ Invoke-RestMethod -Uri 'http://localhost:5000/api/v1/loans' -Method Post -Header
         <li><code>npm run db:generate</code> y <code>npm run build</code> finalizan correctamente.</li>
         <li>Login correcto devuelve token; contraseña incorrecta y cuenta inactiva no lo devuelven.</li>
         <li>El token protege rutas y produce respuestas diferenciadas <code>401</code>/<code>403</code>.</li>
-        <li>Los permisos coinciden con la matriz y un instructor no puede leer ni crear préstamos para otra persona.</li>
+        <li>Los permisos coinciden con la matriz: el guarda crea; solo el instructor destinatario acepta.</li>
+        <li>Guardas e instructores solo consultan préstamos propios; el administrador puede consultar todos.</li>
       </ul>
       <div class="callout warning">
         <strong>Seguridad para producción:</strong> usa HTTPS, un secreto diferente por entorno, limita CORS y prepara revocación/renovación. Un JWT firmado no queda invalidado inmediatamente al desactivar una cuenta; con una duración de 15 minutos, los tokens existentes pueden funcionar hasta que expiren.
+      </div>
+    </section>
+
+    <section id="postman">
+      <h2>12 · Prueba final en Postman: autorización Bearer Token</h2>
+      <p>En Postman crea un Environment llamado <code>ControlLabs local</code> con estas variables. Sustituye los UUID por datos que existan en tu base:</p>
+      <pre><code>baseUrl        http://localhost:5000
+guardToken
+instructorToken
+loanId
+roomId         &lt;UUID real de una sala&gt;
+instructorId   &lt;UUID real del instructor que inicia sesión&gt;</code></pre>
+      <h3>Petición 1 · Login del guarda</h3>
+      <ol class="checklist">
+        <li>Método <code>POST</code>; URL <code>{{baseUrl}}/api/v1/auth/login</code>.</li>
+        <li>En <strong>Authorization</strong>, selecciona <strong>No Auth</strong> porque login es la ruta pública.</li>
+        <li>En <strong>Body → raw → JSON</strong>, envía:</li>
+      </ol>
+      <pre><code>{
+  "email": "guarda.seguridad@sena.edu.co",
+  "password": "&lt;contraseña provisionada para el guarda&gt;"
+}</code></pre>
+      <p>Debe responder <code>200 OK</code>. En <strong>Scripts → Post-response</strong> (o <strong>Tests</strong>, según la versión de Postman), guarda el token:</p>
+      <pre><code>pm.environment.set('guardToken', pm.response.json().data.accessToken);</code></pre>
+      <h3>Petición 2 · El guarda crea el préstamo</h3>
+      <ol class="checklist">
+        <li>Método <code>POST</code>; URL <code>{{baseUrl}}/api/v1/loans</code>.</li>
+        <li>En <strong>Authorization → Type</strong>, selecciona <strong>Bearer Token</strong>. En el campo Token escribe <code>{{guardToken}}</code>. Postman enviará <code>Authorization: Bearer &lt;token&gt;</code>.</li>
+        <li>En <strong>Body → raw → JSON</strong>, envía:</li>
+      </ol>
+      <pre><code>{
+  "roomId": "{{roomId}}",
+  "instructorId": "{{instructorId}}",
+  "numeroPc": 12
+}</code></pre>
+      <p>No envíes <code>guardaId</code>: la API lo obtiene del JWT. Debe responder <code>201 Created</code>. Guarda el ID devuelto con este script:</p>
+      <pre><code>pm.environment.set('loanId', pm.response.json().data.id);</code></pre>
+      <h3>Petición 3 · Login del instructor asignado</h3>
+      <ol class="checklist">
+        <li>Método <code>POST</code>; URL <code>{{baseUrl}}/api/v1/auth/login</code>; <strong>Authorization → No Auth</strong>.</li>
+        <li>Envía el correo y la contraseña de la cuenta cuyo UUID usaste como <code>instructorId</code>.</li>
+        <li>Guarda el token en <strong>Scripts → Post-response</strong>:</li>
+      </ol>
+      <pre><code>pm.environment.set('instructorToken', pm.response.json().data.accessToken);</code></pre>
+      <h3>Petición 4 · El instructor acepta ese préstamo</h3>
+      <ol class="checklist">
+        <li>Método <code>PUT</code>; URL <code>{{baseUrl}}/api/v1/loans/{{loanId}}/accept</code>.</li>
+        <li>En <strong>Authorization → Type</strong>, selecciona <strong>Bearer Token</strong> y escribe <code>{{instructorToken}}</code>.</li>
+        <li>No necesitas cuerpo. Envía la petición: el instructor destinatario debe obtener <code>200 OK</code> y el estado <code>APROBADO_Y_FIRMADO</code>.</li>
+      </ol>
+      <h3>Pruebas negativas para confirmar los permisos</h3>
+      <ul class="checklist">
+        <li>Repite la petición 4 con <code>{{guardToken}}</code>: debe responder <code>403 Forbidden</code>; el guarda no acepta.</li>
+        <li>Usa un token de otro instructor para aceptar el mismo <code>loanId</code>: debe responder <code>403 Forbidden</code>.</li>
+        <li>Quita el Bearer Token de <code>POST /loans</code>: debe responder <code>401 Unauthorized</code>.</li>
+      </ul>
+      <div class="callout">
+        <strong>Recorrido correcto:</strong> login como guarda → Bearer Token del guarda → crear el préstamo indicando al instructor → login como ese instructor → Bearer Token del instructor → aceptar el ID creado.
       </div>
     </section>
   </main>

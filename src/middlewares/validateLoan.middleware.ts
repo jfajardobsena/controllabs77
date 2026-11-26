@@ -13,13 +13,13 @@ const isCreateLoanDTO = (value: unknown): value is ICreateLoanRequestDTO => {
   const loan = value as Record<string, unknown>;
   const allowedFields = new Set([
     'roomId',
-    'guardaId',
+    'instructorId',
     'numeroPc'
   ]);
   return (
     Object.keys(loan).every((key) => allowedFields.has(key)) &&
     isUuid(loan.roomId) &&
-    isUuid(loan.guardaId) &&
+    isUuid(loan.instructorId) &&
     typeof loan.numeroPc === 'number' &&
     Number.isInteger(loan.numeroPc)
   );
